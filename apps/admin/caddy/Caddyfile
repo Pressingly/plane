@@ -1,0 +1,52 @@
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+
+	order rate_limit before file_server
+}
+
+:3000 {
+	root * /usr/share/caddy/html
+
+	# Content-hashed build output: immutable, so browsers never revalidate it
+	@hashedAssets {
+		path /god-mode/assets/*
+		file
+	}
+	header @hashedAssets Cache-Control "public, max-age=31536000, immutable"
+
+	# HTML documents (direct and SPA fallback) must revalidate to pick up new deploys
+	@htmlDocuments path /god-mode /god-mode/ *.html
+	header @htmlDocuments Cache-Control "no-cache"
+	@spaRoutes not file
+	header @spaRoutes Cache-Control "no-cache"
+
+	# Per-client-IP rate limiting; hashed assets are exempt because one page load
+	# fetches hundreds of chunks and a whole office can share one egress IP
+	@rateLimited not path /god-mode/assets/*
+	rate_limit @rateLimited {
+		zone static {
+			key {client_ip}
+			events 300
+			window 1m
+		}
+	}
+
+	# Security headers (HSTS is set at the TLS terminator)
+	header {
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		X-XSS-Protection "1; mode=block"
+	}
+
+	# SPA fallback: the admin build is served from /god-mode
+	try_files {path} /god-mode/index.html
+	file_server
+
+	# Access logs to stdout (default in Caddy)
+	log {
+		output stdout
+		format console
+	}
+}
