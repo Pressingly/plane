@@ -13,8 +13,9 @@ Run (from apps/api/):
 Design contract being tested
 -----------------------------
 - Reads identity headers from request.META:
-    * HTTP_X_AUTH_REQUEST_EMAIL
-    * HTTP_X_AUTH_REQUEST_USER (fallback when email header is empty)
+    * HTTP_X_AUTH_REQUEST_EMAIL (a bare value is the mPass id, synthesised to
+      <id>@DEFAULT_EMAIL_DOMAIN)
+    * HTTP_X_AUTH_REQUEST_USER is the Cognito sub and never an identity source
 - If path starts with a bypass prefix → pass through immediately (no DB, no login)
   Default bypass prefixes: ["/god-mode", "/api/instances"]
 - If request.user.is_authenticated:
@@ -38,6 +39,7 @@ Design contract being tested
   re-raises if the user still doesn't exist
 """
 
+import json
 import uuid
 
 import pytest
@@ -73,11 +75,46 @@ def _edge_secret(settings):
     settings.SMB_CORPORATE_ID = None
 
 
+BOUND_MPASS_ID = "mpass-bound"
+
+
+class ClaimsVerifier:
+    """Stands in for MpassTokenVerifier: the token is the claims as JSON.
+
+    Signature checks are covered in test_proxy_auth_trust.py; these tests are
+    about what the middleware does once a token verifies.
+    """
+
+    is_configured = True
+
+    def verify(self, token):
+        return json.loads(token)
+
+
+def bound_identity(meta):
+    """The Preferred-Username header and token oauth2-proxy would forward with these identity headers."""
+    email = (meta.get("HTTP_X_AUTH_REQUEST_EMAIL") or "").strip()
+    if not email:
+        return {}
+    if "@" in email:
+        claims = {"token_use": "id", "cognito:username": BOUND_MPASS_ID, "email": email}
+        return {
+            "HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME": BOUND_MPASS_ID,
+            "HTTP_X_AUTH_REQUEST_ACCESS_TOKEN": json.dumps(claims),
+        }
+    claims = {"token_use": "access", "username": email}
+    return {
+        "HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME": email,
+        "HTTP_X_AUTH_REQUEST_ACCESS_TOKEN": json.dumps(claims),
+    }
+
+
 def make_request(path="/api/issues/", meta=None, authenticated_user=None, from_edge=True):
     """Return a fake GET request with optional META headers and auth state.
 
     from_edge adds the edge secret Traefik injects, so the identity headers in
-    meta are trusted as they are in production behind mPass.
+    meta are trusted as they are in production behind mPass, along with the
+    mPass id and token that back them.
     """
     factory = RequestFactory()
     request = factory.get(path)
@@ -86,7 +123,7 @@ def make_request(path="/api/issues/", meta=None, authenticated_user=None, from_e
     if from_edge:
         request.META["HTTP_X_MPASS_EDGE_SECRET"] = EDGE_SECRET
     if meta:
-        request.META.update(meta)
+        request.META.update({**bound_identity(meta), **meta})
     return request
 
 
@@ -94,7 +131,7 @@ def make_middleware(get_response=None):
     """Return a ProxyAuthMiddleware instance with a trivial get_response stub."""
     if get_response is None:
         get_response = MagicMock(return_value=MagicMock(status_code=200))
-    return ProxyAuthMiddleware(get_response)
+    return ProxyAuthMiddleware(get_response, token_verifier=ClaimsVerifier())
 
 
 # ---------------------------------------------------------------------------
