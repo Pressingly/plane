@@ -65,9 +65,6 @@ _SESSION_ENSURED_KEY = "proxy_auth_smb_membership_ensured"
 
 
 _IDENTITY_HEADERS = ("HTTP_X_AUTH_REQUEST_EMAIL", "HTTP_X_AUTH_REQUEST_USER")
-# Preferred-Username first: with email capture on it carries the mPass id and
-# X-Auth-Request-User carries the email; with capture off only User has the id.
-_MPASS_ID_HEADERS = ("HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME", "HTTP_X_AUTH_REQUEST_USER")
 _ACCESS_TOKEN_HEADER = "HTTP_X_AUTH_REQUEST_ACCESS_TOKEN"
 
 
@@ -80,9 +77,15 @@ def _is_mpass_id(value: str) -> bool:
 
 
 def _asserted_mpass_ids(request) -> tuple[str, ...]:
-    """Every mPass id the proxy headers assert, in header order; an email-shaped value is not one."""
-    candidates = (request.META.get(header, "").strip() for header in _MPASS_ID_HEADERS)
-    return tuple(value for value in candidates if _is_mpass_id(value))
+    """The mPass id the proxy headers assert, or none.
+
+    X-Auth-Request-Preferred-Username carries it; without that header (email capture off)
+    a bare X-Auth-Request-Email value is the id. X-Auth-Request-User is the Cognito ``sub``
+    and never an mPass id.
+    """
+    preferred = request.META.get("HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME", "").strip()
+    candidate = preferred or request.META.get("HTTP_X_AUTH_REQUEST_EMAIL", "").strip()
+    return (candidate,) if _is_mpass_id(candidate) else ()
 
 
 def _email_was_synthesised(request) -> bool:

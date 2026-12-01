@@ -124,8 +124,12 @@ def make_request(meta=None, edge_secret=EDGE_SECRET, authenticated_user=None, pa
     return request
 
 
-def proxied(email=VICTIM_EMAIL, token=None, user="mpass-1"):
-    meta = {"HTTP_X_AUTH_REQUEST_EMAIL": email, "HTTP_X_AUTH_REQUEST_USER": user}
+def proxied(email=VICTIM_EMAIL, token=None, mpass_id="mpass-1"):
+    meta = {
+        "HTTP_X_AUTH_REQUEST_EMAIL": email,
+        "HTTP_X_AUTH_REQUEST_USER": "sub-1",
+        "HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME": mpass_id,
+    }
     if token is not None:
         meta["HTTP_X_AUTH_REQUEST_ACCESS_TOKEN"] = token
     return meta

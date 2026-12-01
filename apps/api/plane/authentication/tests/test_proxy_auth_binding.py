@@ -38,6 +38,8 @@ REAL_EMAIL = "owner@example.com"
 SYNTHETIC_EMAIL = f"{MPASS_ID}@{SYNTHETIC_DOMAIN}"
 VICTIM_EMAIL = "victim@example.com"
 VICTIM_MPASS_ID = "1020010000099999"
+COMMA_JOINED_MPASS_IDS = f"{MPASS_ID},{VICTIM_MPASS_ID}"
+COGNITO_SUB = "3f1c2a7e-9b4d-4e2a-8c1f-5d6e7a8b9c0d"
 
 
 @pytest.fixture(autouse=True)
@@ -174,30 +176,30 @@ class TestBindingRejection:
 @pytest.mark.django_db
 class TestLegitimateCallers:
     def test_browser_sso_capture_on_verified_user(self):
-        """oauth2-proxy cookie session: Cognito access token, User = email, Preferred = mPass id."""
-        meta = headers(REAL_EMAIL, cognito_access_token(), user=REAL_EMAIL, preferred=MPASS_ID)
+        """oauth2-proxy cookie session: Cognito access token, User = Cognito sub, Preferred = mPass id."""
+        meta = headers(REAL_EMAIL, cognito_access_token(), user=COGNITO_SUB, preferred=MPASS_ID)
 
         _, mock_login = run(meta)
 
         assert logged_in_email(mock_login) == REAL_EMAIL
 
     def test_browser_sso_capture_on_unverified_user(self):
-        meta = headers(SYNTHETIC_EMAIL, cognito_access_token(), user=SYNTHETIC_EMAIL, preferred=MPASS_ID)
+        meta = headers(SYNTHETIC_EMAIL, cognito_access_token(), user=COGNITO_SUB, preferred=MPASS_ID)
 
         _, mock_login = run(meta)
 
         assert logged_in_email(mock_login) == SYNTHETIC_EMAIL
 
-    def test_browser_sso_capture_off_has_only_the_user_header(self):
-        """Devstack default: USER_ID_CLAIM=cognito:username and no preferred_username claim."""
-        meta = headers(REAL_EMAIL, cognito_access_token(), user=MPASS_ID)
+    def test_browser_sso_capture_off_bare_email_is_the_mpass_id(self):
+        """Devstack default: USER_ID_CLAIM=cognito:username puts the mPass id in Email, User is the sub."""
+        meta = headers(MPASS_ID, cognito_access_token(), user=COGNITO_SUB)
 
         _, mock_login = run(meta)
 
-        assert logged_in_email(mock_login) == REAL_EMAIL
+        assert logged_in_email(mock_login) == SYNTHETIC_EMAIL
 
     def test_browser_sso_capture_off_bare_username_is_synthesised(self):
-        meta = headers(MPASS_ID, cognito_access_token(), user=MPASS_ID)
+        meta = headers(MPASS_ID, cognito_access_token())
 
         _, mock_login = run(meta)
 
@@ -205,7 +207,7 @@ class TestLegitimateCallers:
 
     def test_real_address_on_synthetic_domain(self):
         real_on_domain = f"jane.doe@{SYNTHETIC_DOMAIN}"
-        meta = headers(real_on_domain, cognito_access_token(), user=real_on_domain, preferred=MPASS_ID)
+        meta = headers(real_on_domain, cognito_access_token(), user=COGNITO_SUB, preferred=MPASS_ID)
 
         _, mock_login = run(meta)
 
@@ -215,14 +217,14 @@ class TestLegitimateCallers:
         """plane-mcp and the access-agent send the re-signed id_token as Bearer; oauth2-proxy
         (SKIP_JWT_BEARER_TOKENS) forwards that same token as X-Auth-Request-Access-Token."""
         token = capture_on_id_token()
-        meta = headers(REAL_EMAIL, token, user=REAL_EMAIL, preferred=MPASS_ID)
+        meta = headers(REAL_EMAIL, token, user=COGNITO_SUB, preferred=MPASS_ID)
 
         _, mock_login = run(meta)
 
         assert logged_in_email(mock_login) == REAL_EMAIL
 
     def test_bearer_leg_email_case_differs(self):
-        meta = headers("Owner@Example.com", capture_on_id_token(), user="Owner@Example.com", preferred=MPASS_ID)
+        meta = headers("Owner@Example.com", capture_on_id_token(), user=COGNITO_SUB, preferred=MPASS_ID)
 
         _, mock_login = run(meta)
 
@@ -230,7 +232,7 @@ class TestLegitimateCallers:
 
     def test_bearer_leg_unverified_user(self):
         token = capture_on_id_token(email=SYNTHETIC_EMAIL)
-        meta = headers(SYNTHETIC_EMAIL, token, user=SYNTHETIC_EMAIL, preferred=MPASS_ID)
+        meta = headers(SYNTHETIC_EMAIL, token, user=COGNITO_SUB, preferred=MPASS_ID)
 
         _, mock_login = run(meta)
 
@@ -260,19 +262,23 @@ class TestForgedIdentityIsRefused:
         "meta, reason",
         [
             (
-                headers(VICTIM_EMAIL, capture_on_id_token(), user=VICTIM_EMAIL, preferred=MPASS_ID),
+                headers(VICTIM_EMAIL, capture_on_id_token(), user=COGNITO_SUB, preferred=MPASS_ID),
                 "email_mismatch",
             ),
             (
-                headers(REAL_EMAIL, capture_on_id_token(), user=REAL_EMAIL, preferred=VICTIM_MPASS_ID),
+                headers(REAL_EMAIL, capture_on_id_token(), user=COGNITO_SUB, preferred=VICTIM_MPASS_ID),
                 "username_mismatch",
             ),
             (
-                headers(REAL_EMAIL, cognito_access_token(), user=VICTIM_MPASS_ID, preferred=MPASS_ID),
+                headers(REAL_EMAIL, cognito_access_token(), user=COGNITO_SUB, preferred=COMMA_JOINED_MPASS_IDS),
                 "username_mismatch",
             ),
             (
-                headers(REAL_EMAIL, cognito_access_token(), user=REAL_EMAIL),
+                headers(REAL_EMAIL, cognito_access_token(), user=MPASS_ID),
+                "missing_username",
+            ),
+            (
+                headers(REAL_EMAIL, cognito_access_token(), user=COGNITO_SUB),
                 "missing_username",
             ),
             (
@@ -280,11 +286,11 @@ class TestForgedIdentityIsRefused:
                 "synthetic_email_mismatch",
             ),
             (
-                headers(VICTIM_MPASS_ID, cognito_access_token(), user=MPASS_ID),
-                "synthetic_email_mismatch",
+                headers(VICTIM_MPASS_ID, cognito_access_token(), user=COGNITO_SUB),
+                "username_mismatch",
             ),
             (
-                headers("jane.doe", cognito_access_token(), user=MPASS_ID),
+                headers("jane.doe", cognito_access_token(), user=COGNITO_SUB, preferred=MPASS_ID),
                 "synthetic_email_mismatch",
             ),
             (
@@ -305,7 +311,7 @@ class TestForgedIdentityIsRefused:
         assert not User.objects.filter(email=VICTIM_EMAIL).exists()
 
     def test_refusal_names_both_mpass_ids(self, caplog):
-        meta = headers(REAL_EMAIL, capture_on_id_token(), user=REAL_EMAIL, preferred=VICTIM_MPASS_ID)
+        meta = headers(REAL_EMAIL, capture_on_id_token(), user=COGNITO_SUB, preferred=VICTIM_MPASS_ID)
 
         with caplog.at_level(logging.WARNING):
             run(meta)
@@ -317,7 +323,7 @@ class TestForgedIdentityIsRefused:
         """A raw Cognito id_token whose email is the cognito:default_val placeholder would
         otherwise collapse every such user onto one cognito:default_val@<domain> account."""
         token = sign(id_token_claims(**{"email": "cognito:default_val", "cognito:username": MPASS_ID}))
-        meta = headers("cognito:default_val", token, user=MPASS_ID)
+        meta = headers("cognito:default_val", token, user=COGNITO_SUB)
 
         response, mock_login = run(meta)
 
@@ -326,7 +332,7 @@ class TestForgedIdentityIsRefused:
 
     def test_session_switch_to_forged_identity_logs_out_and_refuses(self, django_user_model):
         owner = django_user_model.objects.create(email=REAL_EMAIL, username="owner")
-        meta = headers(VICTIM_EMAIL, capture_on_id_token(), user=VICTIM_EMAIL, preferred=MPASS_ID)
+        meta = headers(VICTIM_EMAIL, capture_on_id_token(), user=COGNITO_SUB, preferred=MPASS_ID)
         middleware = make_middleware()
         request = make_request(meta=meta, authenticated_user=owner)
 
