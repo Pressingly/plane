@@ -94,7 +94,7 @@ def _mpass_id_for_logs(request) -> str:
 
 
 def _synthetic_email_domain() -> str:
-    return getattr(settings, "DEFAULT_EMAIL_DOMAIN", "askii.ai")
+    return (getattr(settings, "DEFAULT_EMAIL_DOMAIN", "") or "").strip() or "askii.ai"
 
 
 def _expected_corporate_id() -> str:

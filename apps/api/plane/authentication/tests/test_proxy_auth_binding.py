@@ -336,3 +336,11 @@ class TestForgedIdentityIsRefused:
         mock_logout.assert_called_once()
         mock_login.assert_not_called()
         assert response.status_code == 403
+
+
+@pytest.mark.parametrize("configured", ["", "   ", None])
+def test_blank_synthetic_domain_falls_back_to_askii(settings, configured):
+    from plane.authentication.middleware.proxy_auth import _synthetic_email_domain
+
+    settings.DEFAULT_EMAIL_DOMAIN = configured
+    assert _synthetic_email_domain() == "askii.ai"
