@@ -251,6 +251,22 @@ class TestLegitimateCallers:
         assert response.status_code == 200
 
 
+    def test_existing_session_survives_empty_email_with_sub_user_header(self, django_user_model):
+        owner = django_user_model.objects.create(email=REAL_EMAIL, username="owner")
+        middleware = make_middleware()
+        meta = {"HTTP_X_AUTH_REQUEST_EMAIL": "", "HTTP_X_AUTH_REQUEST_USER": COGNITO_SUB}
+        request = make_request(meta=meta, authenticated_user=owner)
+        request.session = {"proxy_auth_smb_membership_ensured": True}
+
+        with patch(PATCH_USER_LOGIN) as mock_login, patch(PATCH_LOGOUT) as mock_logout:
+            response = middleware(request)
+
+        mock_logout.assert_not_called()
+        mock_login.assert_not_called()
+        assert response.status_code == 200
+        assert request.user == owner
+
+
 # ---------------------------------------------------------------------------
 # Forged identities behind the edge secret
 # ---------------------------------------------------------------------------

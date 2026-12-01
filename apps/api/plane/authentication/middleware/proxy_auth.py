@@ -285,12 +285,10 @@ class ProxyAuthMiddleware:
     def _read_proxy_email(request):
         """Extract the upstream-asserted email from oauth2-proxy headers.
 
-        Handles three cases:
+        Handles two cases:
           - X-Auth-Request-Email contains a real email → use as-is
           - X-Auth-Request-Email contains a bare username (user_id_claim=
             cognito:username) → synthesise <username>@DEFAULT_EMAIL_DOMAIN
-          - X-Auth-Request-Email is empty but X-Auth-Request-User has a username
-            → synthesise the same way
 
         Returns the raw (un-normalised) email string, or "" if none could be
         derived. Caller is responsible for `_normalise_email` before using.
@@ -301,13 +299,7 @@ class ProxyAuthMiddleware:
         """
         email = (request.META.get("HTTP_X_AUTH_REQUEST_EMAIL") or "").strip()
         if email and "@" not in email:
-            domain = getattr(settings, "DEFAULT_EMAIL_DOMAIN", "askii.ai")
-            email = f"{email}@{domain}"
-        if not email:
-            username = (request.META.get("HTTP_X_AUTH_REQUEST_USER") or "").strip()
-            if username:
-                domain = getattr(settings, "DEFAULT_EMAIL_DOMAIN", "askii.ai")
-                email = f"{username}@{domain}"
+            email = f"{email}@{_synthetic_email_domain()}"
         return email
 
     def _resolve_user(self, email):

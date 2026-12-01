@@ -13,8 +13,9 @@ Run (from apps/api/):
 Design contract being tested
 -----------------------------
 - Reads identity headers from request.META:
-    * HTTP_X_AUTH_REQUEST_EMAIL
-    * HTTP_X_AUTH_REQUEST_USER (fallback when email header is empty)
+    * HTTP_X_AUTH_REQUEST_EMAIL (a bare value is the mPass id, synthesised to
+      <id>@DEFAULT_EMAIL_DOMAIN)
+    * HTTP_X_AUTH_REQUEST_USER is the Cognito sub and never an identity source
 - If path starts with a bypass prefix → pass through immediately (no DB, no login)
   Default bypass prefixes: ["/god-mode", "/api/instances"]
 - If request.user.is_authenticated:
@@ -93,20 +94,17 @@ class ClaimsVerifier:
 def bound_identity(meta):
     """The Preferred-Username header and token oauth2-proxy would forward with these identity headers."""
     email = (meta.get("HTTP_X_AUTH_REQUEST_EMAIL") or "").strip()
-    user = (meta.get("HTTP_X_AUTH_REQUEST_USER") or "").strip()
+    if not email:
+        return {}
     if "@" in email:
-        mpass_id = user if user and "@" not in user else BOUND_MPASS_ID
-        claims = {"token_use": "id", "cognito:username": mpass_id, "email": email}
+        claims = {"token_use": "id", "cognito:username": BOUND_MPASS_ID, "email": email}
         return {
-            "HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME": mpass_id,
+            "HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME": BOUND_MPASS_ID,
             "HTTP_X_AUTH_REQUEST_ACCESS_TOKEN": json.dumps(claims),
         }
-    bare_username = email or user
-    if not bare_username:
-        return {}
-    claims = {"token_use": "access", "username": bare_username}
+    claims = {"token_use": "access", "username": email}
     return {
-        "HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME": bare_username,
+        "HTTP_X_AUTH_REQUEST_PREFERRED_USERNAME": email,
         "HTTP_X_AUTH_REQUEST_ACCESS_TOKEN": json.dumps(claims),
     }
 
