@@ -33,11 +33,11 @@ from plane.authentication.tests.test_proxy_auth_trust import (  # noqa: F401
 from plane.db.models import User
 
 SYNTHETIC_DOMAIN = "askii.ai"
-MPASS_ID = "mpass-1"
+MPASS_ID = "1020010000027870"
 REAL_EMAIL = "owner@example.com"
 SYNTHETIC_EMAIL = f"{MPASS_ID}@{SYNTHETIC_DOMAIN}"
 VICTIM_EMAIL = "victim@example.com"
-VICTIM_MPASS_ID = "mpass-victim"
+VICTIM_MPASS_ID = "1020010000099999"
 
 
 @pytest.fixture(autouse=True)
@@ -141,6 +141,26 @@ class TestBindingRejection:
 
         assert self.check(claims, victim, MPASS_ID) == "synthetic_email_mismatch"
 
+    def test_real_address_on_synthetic_domain_binds(self):
+        assert self.check(self.ACCESS_CLAIMS, f"jane.doe@{SYNTHETIC_DOMAIN}", MPASS_ID) is None
+
+    def test_numeric_local_part_on_synthetic_domain_must_be_its_own(self):
+        assert self.check(self.ACCESS_CLAIMS, f"9999@{SYNTHETIC_DOMAIN}", MPASS_ID) == "synthetic_email_mismatch"
+
+    @pytest.mark.parametrize("local", ["\uff14\uff12", "123abc"])
+    def test_local_part_that_is_not_an_mpass_id_is_not_synthetic(self, local):
+        assert self.check(self.ACCESS_CLAIMS, f"{local}@{SYNTHETIC_DOMAIN}", MPASS_ID) is None
+
+    def test_synthesised_address_must_be_its_own_whatever_its_local_part(self):
+        asserted = AssertedIdentity(f"jane.doe@{SYNTHETIC_DOMAIN}", (MPASS_ID,), synthesised=True)
+
+        assert binding_rejection(self.ACCESS_CLAIMS, asserted, SYNTHETIC_DOMAIN) == "synthetic_email_mismatch"
+
+    def test_synthesised_own_address_binds(self):
+        asserted = AssertedIdentity(SYNTHETIC_EMAIL, (MPASS_ID,), synthesised=True)
+
+        assert binding_rejection(self.ACCESS_CLAIMS, asserted, SYNTHETIC_DOMAIN) is None
+
     def test_synthetic_domain_is_case_insensitive(self):
         assert self.check(self.ACCESS_CLAIMS, SYNTHETIC_EMAIL, MPASS_ID) is None
         assert binding_rejection(self.ACCESS_CLAIMS, AssertedIdentity(SYNTHETIC_EMAIL, (MPASS_ID,)), "ASKII.AI") is None
@@ -182,6 +202,14 @@ class TestLegitimateCallers:
         _, mock_login = run(meta)
 
         assert logged_in_email(mock_login) == SYNTHETIC_EMAIL
+
+    def test_real_address_on_synthetic_domain(self):
+        real_on_domain = f"jane.doe@{SYNTHETIC_DOMAIN}"
+        meta = headers(real_on_domain, cognito_access_token(), user=real_on_domain, preferred=MPASS_ID)
+
+        _, mock_login = run(meta)
+
+        assert logged_in_email(mock_login) == real_on_domain
 
     def test_bearer_leg_plane_mcp_and_access_agent_mint(self):
         """plane-mcp and the access-agent send the re-signed id_token as Bearer; oauth2-proxy
@@ -253,6 +281,10 @@ class TestForgedIdentityIsRefused:
             ),
             (
                 headers(VICTIM_MPASS_ID, cognito_access_token(), user=MPASS_ID),
+                "synthetic_email_mismatch",
+            ),
+            (
+                headers("jane.doe", cognito_access_token(), user=MPASS_ID),
                 "synthetic_email_mismatch",
             ),
             (

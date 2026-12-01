@@ -85,6 +85,10 @@ def _asserted_mpass_ids(request) -> tuple[str, ...]:
     return tuple(value for value in candidates if _is_mpass_id(value))
 
 
+def _email_was_synthesised(request) -> bool:
+    return "@" not in (request.META.get("HTTP_X_AUTH_REQUEST_EMAIL") or "")
+
+
 def _mpass_id_for_logs(request) -> str:
     return next(iter(_asserted_mpass_ids(request)), "-")
 
@@ -136,7 +140,11 @@ def _login_refusal(request, email: str, token_verifier) -> LoginRefusal | None:
         claims = _verified_token_claims(request, token_verifier)
     except InvalidMpassToken as exc:
         return LoginRefusal(exc.reason)
-    asserted = AssertedIdentity(email=email, mpass_ids=_asserted_mpass_ids(request))
+    asserted = AssertedIdentity(
+        email=email,
+        mpass_ids=_asserted_mpass_ids(request),
+        synthesised=_email_was_synthesised(request),
+    )
     reason = _corporate_claims_rejection(claims) or binding_rejection(claims, asserted, _synthetic_email_domain())
     if reason is None:
         return None
