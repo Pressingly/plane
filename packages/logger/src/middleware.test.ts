@@ -28,6 +28,8 @@ describe("loggerMiddleware", () => {
         authorization: "Bearer AUTH_SECRET",
         "x-api-key": "APIKEY_SECRET",
         "live-server-secret-key": "LIVE_SECRET",
+        "x-auth-request-access-token": "TOKEN_SECRET",
+        "x-mpass-edge-secret": "EDGE_SECRET",
         "user-agent": "vitest",
       },
     } as unknown as Request;
@@ -39,7 +41,14 @@ describe("loggerMiddleware", () => {
     const logged = out.join("");
     expect(logged).toContain("/pdf-export");
     expect(logged).toContain("vitest");
-    for (const secret of ["SESSION_SECRET", "AUTH_SECRET", "APIKEY_SECRET", "LIVE_SECRET"]) {
+    for (const secret of [
+      "SESSION_SECRET",
+      "AUTH_SECRET",
+      "APIKEY_SECRET",
+      "LIVE_SECRET",
+      "TOKEN_SECRET",
+      "EDGE_SECRET",
+    ]) {
       expect(logged).not.toContain(secret);
     }
   });
