@@ -16,6 +16,13 @@ from plane.utils.path_validator import get_safe_redirect_url
 
 
 class SignOutAuthSpaceEndpoint(View):
+    def get(self, request):
+        # When the proxy session has expired, the proxy answers the POST with its sign-in
+        # and then returns here with a GET. A GET never signs anyone out.
+        if settings.MPASS_SIGNOUT_URL:
+            return HttpResponseRedirect(settings.MPASS_SIGNOUT_URL)
+        return self.http_method_not_allowed(request)
+
     def post(self, request):
         next_path = request.POST.get("next_path")
 
@@ -30,13 +37,10 @@ class SignOutAuthSpaceEndpoint(View):
             # Always clear the Django session, even if user lookup/save failed
             logout(request)
 
-        # If SSO (mPass) sign-out URL is configured, redirect there to also
-        # clear the shared oauth2-proxy session and Cognito session.
-        # Without this, the next request immediately re-authenticates the user
-        # via Traefik ForwardAuth.
-        mpass_signout_url = getattr(settings, "MPASS_SIGNOUT_URL", None)
-        if mpass_signout_url:
-            return HttpResponseRedirect(mpass_signout_url)
+        # Behind the sign-in proxy, Plane's own pages sign the person in again,
+        # so leave for the configured address.
+        if settings.MPASS_SIGNOUT_URL:
+            return HttpResponseRedirect(settings.MPASS_SIGNOUT_URL)
 
         url = get_safe_redirect_url(base_url=base_host(request=request, is_space=True), next_path=next_path)
         return HttpResponseRedirect(url)

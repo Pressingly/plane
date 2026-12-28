@@ -261,17 +261,8 @@ export class UserStore implements IUserStore {
    * @returns {Promise<void>}
    */
   signOut = async (): Promise<void> => {
-    try {
-      await this.authService.signOut(API_BASE_URL);
-    } catch {
-      // Django session already gone (or network); still clear client state and navigate.
-    } finally {
-      this.store.resetOnSignOut();
-      // Rewrite "<app>.<domain>" → "<domain>" so we land on the portal
-      // (outside ForwardAuth) instead of Plane's own root, which would silently re-auth.
-      const portalHost = window.location.host.replace(/^[^.]+\.(?=[^.]*\.[^.]*\.)/, "");
-      window.location.href = `${window.location.protocol}//${portalHost}`;
-    }
+    await this.authService.signOut(API_BASE_URL);
+    this.store.resetOnSignOut();
   };
 
   // helper actions
