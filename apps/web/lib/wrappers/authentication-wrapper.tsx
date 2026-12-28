@@ -145,9 +145,9 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
       router.push("/");
       return <></>;
     } else {
-      if (currentUser && !currentUser?.is_password_autoset && currentUserProfile?.id && isUserOnboard) {
-        const currentRedirectRoute = getWorkspaceRedirectionUrl();
-        router.push(currentRedirectRoute);
+      // a user who already has a password has nothing to set: the store skips the request, so the form would fake a success
+      if (!currentUser.is_password_autoset) {
+        router.push(currentUserProfile?.id && isUserOnboard ? getWorkspaceRedirectionUrl() : "/onboarding");
         return <></>;
       } else return <>{children}</>;
     }
